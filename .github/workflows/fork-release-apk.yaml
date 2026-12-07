@@ -1,0 +1,57 @@
+name: Fork / Build Signed Release APK
+
+on:
+  push:
+    branches:
+      - build-release-apk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Detekt, Test & Signed Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .tools-versions
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Run Detekt and Unit Tests
+        run: ./gradlew detekt testDebugUnitTest
+
+      - name: Decode keystore
+        run: echo "${{ secrets.KEYSTORE }}" | base64 --decode > keystore.jks
+
+      - name: Assemble signed release APK
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Collect release APK
+        run: |
+          mkdir -p build/fork-release
+          cp app/build/outputs/apk/release/*-release.apk build/fork-release/
+          ls -lh build/fork-release/
+          sha256sum build/fork-release/*.apk > build/fork-release/SHA256SUMS.txt
+          cat build/fork-release/SHA256SUMS.txt
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jellyfin-androidtv-release-apk
+          retention-days: 14
+          if-no-files-found: error
+          path: build/fork-release/
